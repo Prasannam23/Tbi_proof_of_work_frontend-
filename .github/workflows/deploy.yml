@@ -1,0 +1,48 @@
+name: Deploy Frontend to EC2
+
+on:
+  push:
+    branches: [main]
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout Code
+      uses: actions/checkout@v3
+
+    - name: Setup SSH Key
+      run: |
+        echo "${{ secrets.EC2_KEY }}" > ec2_key.pem
+        chmod 600 ec2_key.pem
+
+    - name: Deploy Frontend on EC2
+      run: |
+        ssh -o StrictHostKeyChecking=no -i ec2_key.pem ${{ secrets.EC2_USER }}@${{ secrets.EC2_HOST }} << 'EOF'
+          cd ~/ADMIN_DASHBOARD
+
+          echo "Configuring Git credentials"
+          git config --global credential.helper 'cache --timeout=3600'
+          git config --global user.name "GitHub Actions"
+          git config --global user.email "actions@github.com"
+          git remote set-url origin https://${{ secrets.GH_PAT }}@github.com/adityatyagi-av/ADMIN_DASHBOARD.git
+
+          echo "Pulling latest changes"
+          git pull origin main
+
+          echo "Installing dependencies"
+          npm install
+
+          echo "Building frontend"
+          npm run build
+
+          echo "Restarting frontend with PM2"
+          pm2 delete frontend || true
+          pm2 start "npx next start -p 3000" --name frontend
+
+          echo "Frontend deployed successfully"
+        EOF
+
+    - name: Clean Up
+      run: rm -f ec2_key.pem
